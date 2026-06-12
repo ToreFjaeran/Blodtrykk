@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1A6E7E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Blodtrykksloggen</title>
+<!-- Chart.js for grafer -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<!-- Supabase-klient (database og innlogging) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ===== Designvariabler – endre farger og fonter her ===== */
+  :root {
+    --bg: #EDF3F4;
+    --surface: #FFFFFF;
+    --ink: #16323A;
+    --ink-soft: #5A7079;
+    --line: #DCE6E8;
+    --primary: #1A6E7E;
+    --primary-dark: #135562;
+    --sys-color: #D1495B;   /* systolisk = rød */
+    --dia-color: #2B6CB0;   /* diastolisk = blå */
+    --puls-color: #E8A33D;  /* puls = gul/oransje */
+    --radius: 14px;
+    --shadow: 0 1px 3px rgba(22,50,58,.07), 0 6px 18px rgba(22,50,58,.05);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 28px 20px 60px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  h1 {
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-weight: 700;
+    font-size: 30px;
+    margin: 0;
+    letter-spacing: -0.02em;
+  }
+  h1 .puls-ikon { color: var(--sys-color); }
+  .header-hoyre { display: flex; align-items: baseline; gap: 14px; }
+  .dato-i-dag { color: var(--ink-soft); font-size: 14px; }
+  .logg-ut { background: none; border: none; color: var(--ink-soft); font-size: 13px; text-decoration: underline; padding: 0; }
+  .logg-ut:hover { color: var(--primary); }
+
+  h2 {
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-size: 17px;
+    font-weight: 600;
+    margin: 0 0 14px;
+  }
+
+  .kort {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 20px 22px;
+    margin-bottom: 20px;
+  }
+
+  /* ===== Innloggingsskjerm ===== */
+  #loginOverlay {
+    position: fixed; inset: 0;
+    background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+    padding: 20px;
+  }
+  .login-boks {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 36px 32px;
+    width: 100%; max-width: 380px;
+    text-align: center;
+  }
+  .login-boks h1 { font-size: 26px; margin-bottom: 6px; }
+  .login-boks p { color: var(--ink-soft); font-size: 14px; margin: 0 0 22px; }
+  .login-boks input {
+    width: 100%;
+    padding: 13px 14px;
+    border: 1.5px solid var(--line);
+    border-radius: 9px;
+    font: inherit;
+    font-size: 17px;
+    text-align: center;
+    letter-spacing: .1em;
+    margin-bottom: 14px;
+  }
+  .login-boks input:focus { outline: 2px solid var(--primary); border-color: var(--primary); }
+  .login-boks button { width: 100%; padding: 13px; font-size: 16px; }
+  .login-feil { color: var(--sys-color); font-size: 13.5px; min-height: 20px; margin-top: 10px; }
+
+  /* ===== Synk-status ===== */
+  .synk-status {
+    position: fixed; bottom: 16px; right: 16px;
+    background: var(--ink); color: #fff;
+    padding: 8px 16px; border-radius: 99px;
+    font-size: 13px;
+    opacity: 0; transition: opacity .25s;
+    pointer-events: none;
+    z-index: 50;
+  }
+  .synk-status.vis { opacity: .92; }
+
+  /* ===== Registreringsskjema ===== */
+  .felt-rad { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; }
+  .felt label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
+  .felt input, .felt textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 9px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    background: #FBFDFD;
+    color: var(--ink);
+  }
+  .felt input:focus, .felt textarea:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+  .felt-notat { margin-top: 14px; }
+  .skjema-bunn { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+
+  button { font: inherit; cursor: pointer; border: none; border-radius: 9px; }
+  .knapp-primar {
+    background: var(--primary);
+    color: #fff;
+    font-weight: 600;
+    padding: 11px 22px;
+    transition: background .15s;
+  }
+  .knapp-primar:hover { background: var(--primary-dark); }
+  .knapp-primar:disabled { opacity: .55; cursor: wait; }
+  .knapp-sekundar {
+    background: transparent;
+    color: var(--primary);
+    font-weight: 600;
+    padding: 9px 14px;
+    border: 1.5px solid var(--line);
+  }
+  .knapp-sekundar:hover { border-color: var(--primary); }
+  .melding { font-size: 13.5px; color: var(--primary); font-weight: 500; }
+  .melding.feil { color: var(--sys-color); }
+
+  /* ===== Siste måling + klassifiseringsskala ===== */
+  .topp-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; }
+  @media (max-width: 760px) { .topp-grid { grid-template-columns: 1fr; } }
+
+  .siste-tall { display: flex; align-items: baseline; gap: 6px; margin: 4px 0 2px; }
+  .siste-tall .stor {
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-size: 52px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .siste-tall .skille { font-size: 36px; color: var(--ink-soft); }
+  .siste-tall .enhet { font-size: 14px; color: var(--ink-soft); margin-left: 4px; }
+  .siste-meta { color: var(--ink-soft); font-size: 13.5px; margin-bottom: 14px; }
+  .kategori-merke {
+    display: inline-block;
+    padding: 3px 12px;
+    border-radius: 99px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .skala { margin-top: 16px; }
+  .skala-bar {
+    position: relative;
+    height: 12px;
+    border-radius: 99px;
+    background: linear-gradient(to right,
+      #2E9E5B 0% 22%,
+      #8FBF4D 22% 38%,
+      #E8C547 38% 54%,
+      #E8923D 54% 72%,
+      #D9534F 72% 88%,
+      #A12A3A 88% 100%);
+  }
+  .skala-pil {
+    position: absolute;
+    top: -7px;
+    width: 4px; height: 26px;
+    background: var(--ink);
+    border-radius: 2px;
+    transform: translateX(-50%);
+    transition: left .4s ease;
+  }
+  .skala-tekster { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-soft); margin-top: 6px; font-variant-numeric: tabular-nums; }
+
+  /* ===== Statistikkbokser ===== */
+  .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .stat-boks { background: #F4F8F9; border-radius: 10px; padding: 12px 14px; }
+  .stat-boks .navn { font-size: 12px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; }
+  .stat-boks .verdi {
+    font-family: 'Bricolage Grotesque', sans-serif;
+    font-size: 22px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-boks .delta { font-size: 12px; font-weight: 600; }
+  .delta.ned { color: #2E9E5B; }
+  .delta.opp { color: var(--sys-color); }
+  .delta.flat { color: var(--ink-soft); }
+
+  /* ===== Graf ===== */
+  .graf-topp { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .periode-velger { display: flex; gap: 6px; }
+  .periode-velger button {
+    background: #F4F8F9; color: var(--ink-soft);
+    padding: 6px 13px; font-size: 13px; font-weight: 600;
+    border-radius: 99px;
+  }
+  .periode-velger button.aktiv { background: var(--primary); color: #fff; }
+  .graf-omraade { position: relative; height: 320px; }
+
+  /* ===== Tabell ===== */
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-soft); padding: 8px 10px; border-bottom: 2px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  tr:hover td { background: #F7FAFB; }
+  .kategori-prikk { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: baseline; }
+  .slett-knapp { background: transparent; color: var(--ink-soft); font-size: 13px; padding: 4px 8px; }
+  .slett-knapp:hover { color: var(--sys-color); }
+  .notat-celle { color: var(--ink-soft); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tom-tilstand { text-align: center; color: var(--ink-soft); padding: 30px 10px; }
+
+  footer { text-align: center; color: var(--ink-soft); font-size: 12.5px; margin-top: 30px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skala-pil { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ INNLOGGING ============ -->
+<div id="loginOverlay">
+  <div class="login-boks">
+    <h1><span class="puls-ikon" style="color:var(--sys-color)">&#10084;</span> Blodtrykksloggen</h1>
+    <p>Skriv inn koden din for å åpne</p>
+    <input type="password" id="loginKode" placeholder="••••••" autocomplete="current-password" inputmode="text">
+    <button class="knapp-primar" id="loginKnapp">Åpne</button>
+    <div class="login-feil" id="loginFeil"></div>
+  </div>
+</div>
+
+<div class="wrap" id="appInnhold" style="display:none">
+
+  <header>
+    <h1><span class="puls-ikon">&#10084;</span> Blodtrykksloggen</h1>
+    <div class="header-hoyre">
+      <div class="dato-i-dag" id="datoIDag"></div>
+      <button class="logg-ut" id="loggUtKnapp">Logg ut</button>
+    </div>
+  </header>
+
+  <!-- ============ REGISTRERING ============ -->
+  <section class="kort">
+    <h2>Ny måling</h2>
+    <div class="felt-rad">
+      <div class="felt">
+        <label for="sys">Systolisk (overtrykk)</label>
+        <input type="number" id="sys" min="50" max="300" placeholder="120" inputmode="numeric">
+      </div>
+      <div class="felt">
+        <label for="dia">Diastolisk (undertrykk)</label>
+        <input type="number" id="dia" min="30" max="200" placeholder="80" inputmode="numeric">
+      </div>
+      <div class="felt">
+        <label for="puls">Puls (slag/min)</label>
+        <input type="number" id="puls" min="20" max="250" placeholder="65" inputmode="numeric">
+      </div>
+      <div class="felt">
+        <label for="tid">Dato og tid</label>
+        <input type="datetime-local" id="tid">
+      </div>
+    </div>
+    <div class="felt felt-notat">
+      <label for="notat">Notat (valgfritt)</label>
+      <input type="text" id="notat" maxlength="200" placeholder="F.eks. «morgen, før frokost» eller «etter trening»">
+    </div>
+    <div class="skjema-bunn">
+      <button class="knapp-primar" id="lagreKnapp">Lagre måling</button>
+      <span class="melding" id="melding"></span>
+    </div>
+  </section>
+
+  <!-- ============ SISTE MÅLING + STATISTIKK ============ -->
+  <div class="topp-grid">
+    <section class="kort">
+      <h2>Siste måling</h2>
+      <div id="sisteInnhold">
+        <div class="tom-tilstand">Ingen målinger ennå. Legg inn den første over.</div>
+      </div>
+    </section>
+
+    <section class="kort">
+      <h2>Statistikk</h2>
+      <div class="stat-grid" id="statGrid">
+        <div class="tom-tilstand" style="grid-column: 1 / -1;">Vises når du har målinger.</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ GRAF ============ -->
+  <section class="kort">
+    <div class="graf-topp">
+      <h2 style="margin:0">Utvikling over tid</h2>
+      <div class="periode-velger" id="periodeVelger">
+        <button data-dager="7">7 dager</button>
+        <button data-dager="30" class="aktiv">30 dager</button>
+        <button data-dager="90">90 dager</button>
+        <button data-dager="0">Alt</button>
+      </div>
+    </div>
+    <div class="graf-omraade"><canvas id="grafCanvas"></canvas></div>
+  </section>
+
+  <!-- ============ HISTORIKK ============ -->
+  <section class="kort">
+    <div class="graf-topp">
+      <h2 style="margin:0">Alle målinger</h2>
+      <div style="display:flex; gap:8px;">
+        <button class="knapp-sekundar" id="eksportKnapp">Eksporter (backup)</button>
+        <button class="knapp-sekundar" id="importKnapp">Importer</button>
+        <input type="file" id="importFil" accept=".json" style="display:none">
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>Dato og tid</th>
+            <th>Sys/Dia</th>
+            <th>Puls</th>
+            <th>Kategori</th>
+            <th>Notat</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tabellKropp"></tbody>
+      </table>
+      <div class="tom-tilstand" id="tabellTom">Ingen målinger registrert ennå.</div>
+    </div>
+  </section>
+
+  <footer>
+    Data lagres trygt i din egen Supabase-database og synkroniseres mellom alle enhetene dine.<br>
+    Klassifisering etter ESC/ESH-retningslinjer. Appen gir ikke medisinske råd – snakk med lege om verdiene dine.
+  </footer>
+</div>
+
+<div class="synk-status" id="synkStatus"></div>
+
+<script>
+/* =========================================================
+   BLODTRYKKSLOGGEN – Supabase-versjon
+   Data lagres i en PostgreSQL-database hos Supabase og
+   synkroniseres automatisk mellom alle enhetene dine.
+   ========================================================= */
+
+/* ---------- KONFIGURASJON – FYLL INN DINE EGNE VERDIER ----------
+   1) URL og anon-nøkkel finner du i Supabase under:
+      Project Settings -> API
+   2) E-posten er brukeren du oppretter under Authentication.
+      Den ligger fast her slik at du bare trenger å skrive
+      koden (passordet) når du logger inn.                      */
+const KONFIG = {
+  supabaseUrl: 'https://mrztluwnkyffzflkyehr.supabase.co',        // f.eks. https://abcdefgh.supabase.co
+  supabaseAnonKey: 'sb_publishable_NyzDL1auq_iNlM7U4zKSyA_7QUXycpY',     // lang tekst som starter med eyJ...
+  epost: 'tofjae@online.no',                              // brukeren du lager i Supabase
+};
+
+const db = supabase.createClient(KONFIG.supabaseUrl, KONFIG.supabaseAnonKey);
+
+let maalinger = [];          // alle målinger i minnet
+let valgtPeriodeDager = 30;  // perioden grafen viser
+let graf = null;             // Chart.js-objektet
+
+/* ---------- Klassifisering (ESC/ESH) ---------- */
+const KATEGORIER = [
+  { navn: 'Optimalt',            farge: '#2E9E5B', sysMaks: 119, diaMaks: 79  },
+  { navn: 'Normalt',             farge: '#8FBF4D', sysMaks: 129, diaMaks: 84  },
+  { navn: 'Høyt normalt',        farge: '#C9A227', sysMaks: 139, diaMaks: 89  },
+  { navn: 'Hypertensjon grad 1', farge: '#E8923D', sysMaks: 159, diaMaks: 99  },
+  { navn: 'Hypertensjon grad 2', farge: '#D9534F', sysMaks: 179, diaMaks: 109 },
+  { navn: 'Hypertensjon grad 3', farge: '#A12A3A', sysMaks: 999, diaMaks: 999 },
+];
+
+function klassifiser(sys, dia) {
+  for (const k of KATEGORIER) {
+    if (sys <= k.sysMaks && dia <= k.diaMaks) return k;
+  }
+  return KATEGORIER[KATEGORIER.length - 1];
+}
+
+/* ---------- Innlogging ---------- */
+async function loggInn() {
+  const kode = document.getElementById('loginKode').value;
+  const feilEl = document.getElementById('loginFeil');
+  feilEl.textContent = '';
+  if (!kode) { feilEl.textContent = 'Skriv inn koden.'; return; }
+
+  const { error } = await db.auth.signInWithPassword({
+    email: KONFIG.epost,
+    password: kode,
+  });
+
+  if (error) {
+    feilEl.textContent = 'Feil kode. Prøv igjen.';
+    console.error(error);
+    return;
+  }
+  startApp();
+}
+
+async function loggUt() {
+  await db.auth.signOut();
+  location.reload();
+}
+
+async function startApp() {
+  document.getElementById('loginOverlay').style.display = 'none';
+  document.getElementById('appInnhold').style.display = 'block';
+  await hentMaalinger();
+  tegnAlt();
+}
+
+/* ---------- Database (Supabase) ---------- */
+function visSynk(tekst) {
+  const el = document.getElementById('synkStatus');
+  el.textContent = tekst;
+  el.classList.add('vis');
+  setTimeout(() => el.classList.remove('vis'), 2200);
+}
+
+async function hentMaalinger() {
+  visSynk('Henter data …');
+  const { data, error } = await db
+    .from('maalinger')
+    .select('*')
+    .order('tid', { ascending: true });
+
+  if (error) {
+    console.error(error);
+    visSynk('Klarte ikke å hente data');
+    return;
+  }
+  maalinger = data;
+  visSynk('Oppdatert ✓');
+}
+
+async function lagreMaaling() {
+  const knapp = document.getElementById('lagreKnapp');
+  const sys  = parseInt(document.getElementById('sys').value, 10);
+  const dia  = parseInt(document.getElementById('dia').value, 10);
+  const puls = parseInt(document.getElementById('puls').value, 10);
+  const tid  = document.getElementById('tid').value;
+  const notat = document.getElementById('notat').value.trim();
+
+  // Enkel validering
+  if (isNaN(sys) || sys < 50 || sys > 300) { visMelding('Systolisk må være mellom 50 og 300.', true); return; }
+  if (isNaN(dia) || dia < 30 || dia > 200) { visMelding('Diastolisk må være mellom 30 og 200.', true); return; }
+  if (dia >= sys) { visMelding('Diastolisk skal være lavere enn systolisk.', true); return; }
+  if (!tid) { visMelding('Velg dato og tid.', true); return; }
+
+  knapp.disabled = true;
+  const { data, error } = await db
+    .from('maalinger')
+    .insert({
+      tid: new Date(tid).toISOString(),
+      sys: sys,
+      dia: dia,
+      puls: isNaN(puls) ? null : puls,
+      notat: notat || null,
+    })
+    .select();
+  knapp.disabled = false;
+
+  if (error) {
+    console.error(error);
+    visMelding('Kunne ikke lagre – sjekk internett.', true);
+    return;
+  }
+
+  maalinger.push(data[0]);
+  maalinger.sort((a, b) => new Date(a.tid) - new Date(b.tid));
+
+  document.getElementById('sys').value = '';
+  document.getElementById('dia').value = '';
+  document.getElementById('puls').value = '';
+  document.getElementById('notat').value = '';
+  settTidTilNaa();
+
+  visMelding('Måling lagret ✓');
+  tegnAlt();
+}
+
+async function slettMaaling(id) {
+  if (!confirm('Slette denne målingen?')) return;
+  const { error } = await db.from('maalinger').delete().eq('id', id);
+  if (error) {
+    console.error(error);
+    visMelding('Kunne ikke slette – sjekk internett.', true);
+    return;
+  }
+  maalinger = maalinger.filter(m => m.id !== id);
+  tegnAlt();
+}
+
+/* ---------- Hjelpefunksjoner ---------- */
+function formaterTid(isoTekst) {
+  const d = new Date(isoTekst);
+  return d.toLocaleDateString('nb-NO', { day: '2-digit', month: 'short', year: 'numeric' })
+       + ' kl. '
+       + d.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+}
+
+function snitt(tall) {
+  if (tall.length === 0) return null;
+  return Math.round(tall.reduce((a, b) => a + b, 0) / tall.length);
+}
+
+function maalingerSisteDager(dager) {
+  if (dager === 0) return [...maalinger];
+  const grense = Date.now() - dager * 24 * 60 * 60 * 1000;
+  return maalinger.filter(m => new Date(m.tid).getTime() >= grense);
+}
+
+function visMelding(tekst, erFeil = false) {
+  const el = document.getElementById('melding');
+  el.textContent = tekst;
+  el.classList.toggle('feil', erFeil);
+  setTimeout(() => { el.textContent = ''; }, 4000);
+}
+
+/* ---------- Siste måling + skala ---------- */
+function tegnSiste() {
+  const beholder = document.getElementById('sisteInnhold');
+  if (maalinger.length === 0) {
+    beholder.innerHTML = '<div class="tom-tilstand">Ingen målinger ennå. Legg inn den første over.</div>';
+    return;
+  }
+  const m = maalinger[maalinger.length - 1];
+  const kat = klassifiser(m.sys, m.dia);
+
+  let posisjon = ((m.sys - 90) / (200 - 90)) * 100;
+  posisjon = Math.max(1, Math.min(99, posisjon));
+
+  beholder.innerHTML = `
+    <div class="siste-tall">
+      <span class="stor" style="color: var(--sys-color)">${m.sys}</span>
+      <span class="skille">/</span>
+      <span class="stor" style="color: var(--dia-color)">${m.dia}</span>
+      <span class="enhet">mmHg${m.puls ? ' &nbsp;·&nbsp; ' + m.puls + ' slag/min' : ''}</span>
+    </div>
+    <div class="siste-meta">${formaterTid(m.tid)}${m.notat ? ' – ' + m.notat : ''}</div>
+    <span class="kategori-merke" style="background:${kat.farge}">${kat.navn}</span>
+    <div class="skala">
+      <div class="skala-bar"><div class="skala-pil" style="left:${posisjon}%"></div></div>
+      <div class="skala-tekster"><span>90</span><span>120</span><span>140</span><span>160</span><span>180</span><span>200+</span></div>
+    </div>`;
+}
+
+/* ---------- Statistikk ---------- */
+function tegnStatistikk() {
+  const grid = document.getElementById('statGrid');
+  if (maalinger.length === 0) {
+    grid.innerHTML = '<div class="tom-tilstand" style="grid-column:1/-1;">Vises når du har målinger.</div>';
+    return;
+  }
+
+  const siste7  = maalingerSisteDager(7);
+  const siste30 = maalingerSisteDager(30);
+  const forrige7 = maalinger.filter(m => {
+    const t = new Date(m.tid).getTime();
+    return t >= Date.now() - 14 * 86400000 && t < Date.now() - 7 * 86400000;
+  });
+
+  const snitt7sys  = snitt(siste7.map(m => m.sys));
+  const snitt7dia  = snitt(siste7.map(m => m.dia));
+  const snitt30sys = snitt(siste30.map(m => m.sys));
+  const snitt30dia = snitt(siste30.map(m => m.dia));
+  const snittPuls  = snitt(siste30.filter(m => m.puls).map(m => m.puls));
+
+  let trendHtml = '<span class="delta flat">Trenger mer data</span>';
+  const forrigeSnitt = snitt(forrige7.map(m => m.sys));
+  if (snitt7sys !== null && forrigeSnitt !== null) {
+    const diff = snitt7sys - forrigeSnitt;
+    if (diff < -1)      trendHtml = `<span class="delta ned">▼ ${Math.abs(diff)} mmHg lavere enn uken før</span>`;
+    else if (diff > 1)  trendHtml = `<span class="delta opp">▲ ${diff} mmHg høyere enn uken før</span>`;
+    else                trendHtml = '<span class="delta flat">≈ Stabilt mot uken før</span>';
+  }
+
+  grid.innerHTML = `
+    <div class="stat-boks">
+      <div class="navn">Snitt 7 dager</div>
+      <div class="verdi">${snitt7sys !== null ? snitt7sys + '/' + snitt7dia : '–'}</div>
+      ${trendHtml}
+    </div>
+    <div class="stat-boks">
+      <div class="navn">Snitt 30 dager</div>
+      <div class="verdi">${snitt30sys !== null ? snitt30sys + '/' + snitt30dia : '–'}</div>
+    </div>
+    <div class="stat-boks">
+      <div class="navn">Snitt puls (30 d)</div>
+      <div class="verdi">${snittPuls !== null ? snittPuls : '–'}</div>
+    </div>
+    <div class="stat-boks">
+      <div class="navn">Antall målinger</div>
+      <div class="verdi">${maalinger.length}</div>
+    </div>`;
+}
+
+/* ---------- Graf ---------- */
+function tegnGraf() {
+  const data = maalingerSisteDager(valgtPeriodeDager);
+  const etiketter = data.map(m => {
+    const d = new Date(m.tid);
+    return d.toLocaleDateString('nb-NO', { day: '2-digit', month: '2-digit' })
+         + ' ' + d.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+  });
+
+  const stil = getComputedStyle(document.documentElement);
+  const sysFarge  = stil.getPropertyValue('--sys-color').trim();
+  const diaFarge  = stil.getPropertyValue('--dia-color').trim();
+  const pulsFarge = stil.getPropertyValue('--puls-color').trim();
+
+  const datasett = [
+    { label: 'Systolisk',  data: data.map(m => m.sys),  borderColor: sysFarge,  backgroundColor: sysFarge,  tension: .3, pointRadius: 3 },
+    { label: 'Diastolisk', data: data.map(m => m.dia),  borderColor: diaFarge,  backgroundColor: diaFarge,  tension: .3, pointRadius: 3 },
+    { label: 'Puls',       data: data.map(m => m.puls), borderColor: pulsFarge, backgroundColor: pulsFarge, tension: .3, pointRadius: 3, borderDash: [5,4], spanGaps: true },
+  ];
+
+  if (graf) graf.destroy();
+
+  graf = new Chart(document.getElementById('grafCanvas'), {
+    type: 'line',
+    data: { labels: etiketter, datasets: datasett },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { usePointStyle: true, font: { family: 'Inter' } } },
+      },
+      scales: {
+        y: { suggestedMin: 50, suggestedMax: 180, grid: { color: '#EAF0F1' } },
+        x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } },
+      },
+    },
+  });
+}
+
+/* ---------- Tabell ---------- */
+function tegnTabell() {
+  const kropp = document.getElementById('tabellKropp');
+  const tom = document.getElementById('tabellTom');
+  kropp.innerHTML = '';
+  tom.style.display = maalinger.length === 0 ? 'block' : 'none';
+
+  [...maalinger].reverse().forEach(m => {
+    const kat = klassifiser(m.sys, m.dia);
+    const rad = document.createElement('tr');
+    rad.innerHTML = `
+      <td>${formaterTid(m.tid)}</td>
+      <td><strong>${m.sys}/${m.dia}</strong></td>
+      <td>${m.puls ?? '–'}</td>
+      <td><span class="kategori-prikk" style="background:${kat.farge}"></span>${kat.navn}</td>
+      <td class="notat-celle" title="${m.notat ?? ''}">${m.notat ?? ''}</td>
+      <td><button class="slett-knapp" data-id="${m.id}">Slett</button></td>`;
+    kropp.appendChild(rad);
+  });
+
+  kropp.querySelectorAll('.slett-knapp').forEach(k => {
+    k.addEventListener('click', () => slettMaaling(k.dataset.id));
+  });
+}
+
+/* ---------- Eksport / import ---------- */
+function eksporterData() {
+  const blob = new Blob([JSON.stringify(maalinger, null, 2)], { type: 'application/json' });
+  const lenke = document.createElement('a');
+  lenke.href = URL.createObjectURL(blob);
+  lenke.download = 'blodtrykk-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  lenke.click();
+  URL.revokeObjectURL(lenke.href);
+}
+
+async function importerData(fil) {
+  const leser = new FileReader();
+  leser.onload = async () => {
+    try {
+      const importert = JSON.parse(leser.result);
+      if (!Array.isArray(importert)) throw new Error('Feil format');
+
+      // Hopper over rader som allerede finnes (samme tid + verdier)
+      const finnes = new Set(maalinger.map(m => new Date(m.tid).getTime() + '-' + m.sys + '-' + m.dia));
+      const nyeRader = importert
+        .filter(m => m.sys && m.dia && m.tid)
+        .filter(m => !finnes.has(new Date(m.tid).getTime() + '-' + m.sys + '-' + m.dia))
+        .map(m => ({
+          tid: new Date(m.tid).toISOString(),
+          sys: m.sys,
+          dia: m.dia,
+          puls: m.puls ?? null,
+          notat: m.notat ?? null,
+        }));
+
+      if (nyeRader.length === 0) {
+        visMelding('Ingen nye målinger å importere.');
+        return;
+      }
+
+      visSynk('Importerer …');
+      const { error } = await db.from('maalinger').insert(nyeRader);
+      if (error) throw error;
+
+      await hentMaalinger();
+      tegnAlt();
+      visMelding(nyeRader.length + ' målinger importert ✓');
+    } catch (e) {
+      console.error(e);
+      visMelding('Kunne ikke importere filen.', true);
+    }
+  };
+  leser.readAsText(fil);
+}
+
+/* ---------- Oppstart ---------- */
+function settTidTilNaa() {
+  const naa = new Date();
+  naa.setMinutes(naa.getMinutes() - naa.getTimezoneOffset());
+  document.getElementById('tid').value = naa.toISOString().slice(0, 16);
+}
+
+function tegnAlt() {
+  tegnSiste();
+  tegnStatistikk();
+  tegnGraf();
+  tegnTabell();
+}
+
+document.getElementById('loginKnapp').addEventListener('click', loggInn);
+document.getElementById('loginKode').addEventListener('keydown', e => { if (e.key === 'Enter') loggInn(); });
+document.getElementById('loggUtKnapp').addEventListener('click', loggUt);
+document.getElementById('lagreKnapp').addEventListener('click', lagreMaaling);
+document.getElementById('eksportKnapp').addEventListener('click', eksporterData);
+document.getElementById('importKnapp').addEventListener('click', () => document.getElementById('importFil').click());
+document.getElementById('importFil').addEventListener('change', e => {
+  if (e.target.files[0]) importerData(e.target.files[0]);
+  e.target.value = '';
+});
+document.getElementById('periodeVelger').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  valgtPeriodeDager = parseInt(e.target.dataset.dager, 10);
+  document.querySelectorAll('#periodeVelger button').forEach(b => b.classList.remove('aktiv'));
+  e.target.classList.add('aktiv');
+  tegnGraf();
+});
+
+['sys', 'dia', 'puls', 'notat'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', e => {
+    if (e.key === 'Enter') lagreMaaling();
+  });
+});
+
+document.getElementById('datoIDag').textContent =
+  new Date().toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+settTidTilNaa();
+
+// Sjekk om vi allerede er innlogget fra før (sesjonen huskes per enhet)
+db.auth.getSession().then(({ data }) => {
+  if (data.session) startApp();
+});
+</script>
+</body>
+</html>
